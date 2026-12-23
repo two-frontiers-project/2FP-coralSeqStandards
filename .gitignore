@@ -10,6 +10,7 @@ data_packet/decontam/*
 !data_packet/metadata/
 data_packet/metadata/*
 !data_packet/metadata/gram_type_rules.csv
+!data_packet/metadata/sample_metadata.csv
 *.rds
 .Rhistory
 .RData
