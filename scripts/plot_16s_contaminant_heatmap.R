@@ -31,15 +31,7 @@ genus <- str_trim(str_match(lineages, "(?:^|;)\\s*g__([^;]+)")[, 2])
 # genera match by genus name; decontam flags match their lineage prefix.
 review <- fread(file.path(data_dir, "decontam", "contaminant_removal_list.csv"))[
   data == "16S" & action == "Removed" & reads_in_samples > 0]
-# Janibacter was flagged by prevalence-based Decontam but protected by the
-# coral-associated curation rule; retain it as an explicit flagged/retained row.
-review <- rbind(review, data.table(
-  data = "16S", taxon = "Janibacter", rank = "genus", action = "Flagged/retained",
-  method = "decontam", lineage = "d__Bacteria;p__Actinomycetota;c__Actinomycetes;o__Actinomycetales;f__Dermatophilaceae;g__Janibacter",
-  reads_in_samples = 77
-), fill = TRUE)
 review[, label := fifelse(rank == "genus", taxon, paste0(taxon, " (", rank, ")"))]
-review[label == "Janibacter", label := "Janibacter (Decontam flagged; retained)"]
 m <- do.call(rbind, lapply(seq_len(nrow(review)), function(i) {
   hit <- if (is.na(review$lineage[i]) || review$lineage[i] == "") genus %in% review$taxon[i] else
     startsWith(lineages, review$lineage[i])

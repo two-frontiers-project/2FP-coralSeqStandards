@@ -1336,10 +1336,7 @@ build_relabund_heatmap <- function(bac_mat, euk_mat, ann_df, meta_df,
                                     row_groups = NULL,
                                     include_euk = TRUE,
                                     show_row_names = TRUE,
-                                    mark_n = 0,
                                     fig_w = 8, row_in = 0.07, row_font = NULL) {
-  # mark_n > 0 (with show_row_names = FALSE): label the mark_n rows of highest
-  # mean relative abundance in each row block, so a tall heatmap stays readable.
   # split_by = "species": columns grouped by coral species, kits ordered within,
   # so kit effects are read within each coral species.
   split_by <- match.arg(split_by)
@@ -1587,21 +1584,9 @@ build_relabund_heatmap <- function(bac_mat, euk_mat, ann_df, meta_df,
   extra_phy <- setdiff(unique(row_phylum), names(phy_ext))
   if (length(extra_phy) > 0)
     phy_ext <- c(phy_ext, setNames(rep("#CCCCCC", length(extra_phy)), extra_phy))
-  if (mark_n > 0) {
-    stopifnot(!show_row_names, !use_tree)
-    row_score <- rowMeans(hm_ra)
-    mark_idx <- sort(unlist(lapply(split(seq_len(nrow(hm_ra)), row_org), function(ix)
-      ix[order(-row_score[ix])][seq_len(min(mark_n, length(ix)))])))
-    mark_list <- list(Top = anno_mark(at = mark_idx, labels = row_lbl[mark_idx], which = "row",
-                                      labels_gp = gpar(fontsize = 6, fontface = "italic"),
-                                      link_width = unit(4, "mm")))
-  } else {
-    mark_list <- list()
-  }
   # Gram column only when the caller supplies a gram column in gca_tax_df;
   # eukaryotic rows are left blank.
   if ("gram" %in% names(btax)) {
-    stopifnot(mark_n == 0)
     if (anyNA(btax$gram)) stop("Missing Gram type for heatmap rows")
     row_gram <- if (use_tree) {
       x <- btax$gram; names(x) <- bac_lbl; x[rownames(hm_log)]
@@ -1618,14 +1603,13 @@ build_relabund_heatmap <- function(bac_mat, euk_mat, ann_df, meta_df,
       simple_anno_size     = unit(3, "mm")
     )
   } else {
-    ha_right <- do.call(rowAnnotation, c(
-      list(Phylum = row_phylum),
-      mark_list,
-      list(col    = list(Phylum = phy_ext),
-           show_annotation_name = c(TRUE, rep(FALSE, length(mark_list))),
-           annotation_name_gp   = gpar(fontsize = 7),
-           simple_anno_size     = unit(3, "mm"))
-    ))
+    ha_right <- rowAnnotation(
+      Phylum = row_phylum,
+      col    = list(Phylum = phy_ext),
+      show_annotation_name = TRUE,
+      annotation_name_gp   = gpar(fontsize = 7),
+      simple_anno_size     = unit(3, "mm")
+    )
   }
 
   ht <- Heatmap(
@@ -1754,7 +1738,7 @@ build_relabund_heatmap(
                     factor(setNames(c(decontam = "decontam (blanks)",
                                       curated = "Manual curation")[source], Reference),
                            levels = c("decontam (blanks)", "Manual curation"))),
-  include_euk = FALSE, show_row_names = nrow(supp_bac) < 100, mark_n = 15
+  include_euk = FALSE, show_row_names = nrow(supp_bac) < 100
 )
 
 # Main figure — baseline with phylogenetic tree
