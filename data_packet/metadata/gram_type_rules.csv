@@ -1,0 +1,56 @@
+rank,taxon,gram,basis
+domain,Archaea,Archaea,Not bacteria; outside the Gram split
+order,Deinococcales,Gram-positive,Thick peptidoglycan; Deinococcus stains Gram-positive despite an outer layer
+order,Thermales,Gram-negative,Thermus stains Gram-negative
+order,Mycoplasmatales,Unassigned,No cell wall; stain not meaningful
+class,Actinomycetes,Gram-positive,Monoderm Actinomycetota; thick peptidoglycan
+class,Acidimicrobiia,Gram-positive,Monoderm Actinomycetota
+class,Rubrobacteria,Gram-positive,Monoderm Actinomycetota
+class,Coriobacteriia,Gram-positive,Monoderm Actinomycetota
+class,Thermoleophilia,Gram-positive,Monoderm Actinomycetota
+class,Bacilli,Gram-positive,Monoderm Bacillota (Firmicutes)
+class,Clostridia,Gram-positive,Monoderm Bacillota (Firmicutes)
+class,Desulfotomaculia,Gram-positive,Monoderm Bacillota; Gram-positive-type wall
+class,Peptococcia,Gram-positive,Monoderm Bacillota; Peptococcus stains Gram-positive
+class,Negativicutes,Gram-negative,Bacillota class with an outer membrane (diderm); stains Gram-negative (e.g. Veillonella)
+class,Anaerolineae,Gram-negative,Chloroflexota with thin wall; Anaerolinea stains Gram-negative
+class,Dehalococcoidia,Gram-negative,No peptidoglycan (S-layer); Dehalogenimonas reported to stain Gram-negative
+phylum,Patescibacteriota,Gram-positive,CPR; monoderm (no outer membrane); cultured Saccharimonadia (TM7x) stain Gram-positive
+phylum,Pseudomonadota,Gram-negative,Diderm
+phylum,Bacteroidota,Gram-negative,Diderm
+phylum,Bacteroidota_A,Gram-negative,Diderm (Ignavibacteria)
+phylum,Cyanobacteriota,Gram-negative,Diderm; stains Gram-negative
+phylum,Planctomycetota,Gram-negative,Diderm
+phylum,Fusobacteriota,Gram-negative,Diderm
+phylum,Acidobacteriota,Gram-negative,Diderm
+phylum,Bdellovibrionota,Gram-negative,Diderm
+phylum,Bdellovibrionota_G,Gram-negative,Diderm
+phylum,Spirochaetota,Gram-negative,Diderm
+phylum,Chlamydiota,Gram-negative,Diderm
+phylum,Campylobacterota,Gram-negative,Diderm
+phylum,Verrucomicrobiota,Gram-negative,Diderm
+phylum,Synergistota,Gram-negative,Diderm; stains Gram-negative
+phylum,Desulfobacterota,Gram-negative,Diderm
+phylum,Desulfobacterota_D,Gram-negative,Diderm
+phylum,Desulfobacterota_I,Gram-negative,Diderm (Desulfovibrionia)
+phylum,Myxococcota,Gram-negative,Diderm
+phylum,Thermotogota,Gram-negative,Outer sheath (toga); stains Gram-negative
+phylum,Gemmatimonadota,Gram-negative,Diderm
+phylum,Nitrospinota,Gram-negative,Diderm
+phylum,SAR324,Gram-negative,Diderm (deltaproteobacteria-like); genome inference
+phylum,Marinisomatota,Gram-negative,Diderm (Marinimicrobia); genome inference
+phylum,Latescibacterota,Gram-negative,Diderm; genome inference
+phylum,Atribacterota,Gram-negative,Outer-membrane-like envelope in cultured isolate; CHECK
+phylum,Babelota,Gram-negative,Dependentiae; diderm envelope; CHECK
+phylum,Omnitrophota,Gram-negative,Diderm in genome and cell studies; CHECK
+phylum,Edwardsbacteria,Gram-negative,Genome-only candidate phylum; assigned from higher rank (bacteria outside the monoderm Bacillota/Actinomycetota/Chloroflexota/CPR lineages are diderm)
+phylum,Lernaellota,Gram-negative,Genome-only candidate phylum; assigned from higher rank (bacteria outside the monoderm Bacillota/Actinomycetota/Chloroflexota/CPR lineages are diderm)
+order,Acholeplasmatales,Unassigned,Mollicutes; no cell wall; stain not meaningful
+order,RF39,Unassigned,Uncultured Mollicutes-related order; presumed wall-less; CHECK
+class,Bacilli_A,Gram-positive,Monoderm Bacillota (Erysipelotrichales etc.); Erysipelothrix stains Gram-positive
+class,Ktedonobacteria,Gram-positive,Monoderm Chloroflexota; Ktedonobacter stains Gram-positive
+class,Limnocylindria,Gram-negative,"Chloroflexota class with thin wall, as Anaerolineae; genome-only; CHECK"
+phylum,Myxococcota_A,Gram-negative,"Diderm (Polyangia, split from Myxococcota in r232)"
+phylum,Hydrogenedentota,Gram-negative,Genome-only candidate phylum; diderm by genome inference
+phylum,Fidelibacterota,Gram-negative,Diderm (Marinimicrobia; Marinisomatota renamed in r232); genome inference
+phylum,"",Unassigned,No lineage in the alignment table

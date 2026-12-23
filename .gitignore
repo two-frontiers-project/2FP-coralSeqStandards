@@ -1,0 +1,16 @@
+# Data and outputs are distributed separately (see README)
+*.xlsx
+plots/
+FIGURES_AND_TABLES/
+data_packet/*
+!data_packet/decontam/
+data_packet/decontam/*
+!data_packet/decontam/protected_genera.csv
+!data_packet/decontam/manual_curation_references.csv
+!data_packet/metadata/
+data_packet/metadata/*
+!data_packet/metadata/gram_type_rules.csv
+*.rds
+.Rhistory
+.RData
+desktop.ini
