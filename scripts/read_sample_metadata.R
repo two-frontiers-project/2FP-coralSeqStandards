@@ -59,3 +59,12 @@ read_dna_yield <- function() {
   data.frame(loccode = x$library_id, dna_conc_ng_ul = x$dna_conc_ng_ul,
              dna_input = x$library_input_dna_ng)
 }
+
+# Sequencing libraries. Six extracts were sequenced twice: once in the main run
+# and again, more deeply, in the pilot runs M-23-394x/M-23-395x. Analyses that
+# compare extracts use one library per extract, the main-run (primary) library.
+# sample_id is the library name without the .cov suffix or filtered_ prefix.
+is_repeat_library <- function(sample_id) {
+  stopifnot(is.character(sample_id), !anyNA(sample_id))
+  grepl("^M-23-39[45]", sample_id)
+}

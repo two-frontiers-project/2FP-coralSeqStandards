@@ -265,8 +265,10 @@ cat("MAG clusters:", nrow(mag_m), "| single-kit:", sum(rowSums(mag_m) == 1),
 save_plot(make_upset(mag_m, kit_order, title = "Dereplicated MAG clusters"),
           "d2_upset_mag_clusters_by_kit", 5, 4)
 
-# (d-iii) 16S vs shotgun genera across the 23 paired samples
+# (d-iii) 16S vs shotgun genera across the paired samples
 cmp_dir <- file.path(data_dir, "16S_vs_shotgun")
+n_pairs <- nrow(fread(file.path(cmp_dir, "sample_matching.csv")))
+stopifnot(n_pairs > 0)
 g16 <- fread(file.path(cmp_dir, "16S_genus_counts.csv"))$taxon
 sg_max <- fread(file.path(cmp_dir, "shotgun_genus_max_min_cov.csv"))
 sg_all <- sg_max[max_min_cov > 0, taxon]
@@ -281,7 +283,7 @@ gen <- union(g16, sg_all)
 gm <- cbind(gen %in% g16, gen %in% sg_all, gen %in% sg_cut) * 1L
 colnames(gm) <- c("16S", "Shotgun (any coverage)",
                   paste0("Shotgun (> ", cutoff_pct(JACCARD_OPTIMAL_CUTOFF), " coverage)"))
-save_plot(make_upset(gm, colnames(gm), title = "Genera, 23 paired samples",
+save_plot(make_upset(gm, colnames(gm), title = paste0("Genera, ", n_pairs, " paired samples"),
                      max_bars = 10),
           "supp5_16S_shotgun_genus_upset", 5, 4)
 
@@ -343,14 +345,16 @@ wide <- dcast(det, sample_id ~ Reference, value.var = "Coverage_est", fill = 0)
 mat <- as.matrix(wide[, -1]); rownames(mat) <- wide$sample_id
 bray <- as.matrix(vegdist(decostand(mat, method = "hellinger"), method = "bray"))
 # Same design as the Figure 4A model: the two fragment-unknown libraries are left
-# out, permutation is restricted to within a coral fragment, and only fragments
-# contributing at least two of the pair's libraries can inform the test. A pair
+# out, re-sequenced repeat libraries are left out (one library per extract),
+# permutation is restricted to within a coral fragment, and only fragments
+# contributing both kits of the pair can inform the test. A pair
 # that leaves too little paired material is reported as not tested ("n.t.")
 # rather than tested under a design the data do not support.
 pairs <- combn(kit_order, 2, simplify = FALSE)
 pw <- rbindlist(lapply(host_order, function(h) rbindlist(lapply(pairs, function(pr) {
-  s <- samples[host == h & kit %in% pr & has_bac == TRUE & fragment_unknown == FALSE]
-  s <- s[, if (.N >= 2) .SD, by = fragment]
+  s <- samples[host == h & kit %in% pr & has_bac == TRUE & fragment_unknown == FALSE &
+                 !is_repeat_library(sample_id)]
+  s <- s[, if (uniqueN(kit) == 2) .SD, by = fragment]
   n1 <- sum(s$kit == pr[1]); n2 <- sum(s$kit == pr[2])
   res <- data.table(host = h, kit1 = pr[1], kit2 = pr[2], n1 = n1, n2 = n2,
                     R2 = NA_real_, p = NA_real_)

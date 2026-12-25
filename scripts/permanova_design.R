@@ -2,34 +2,25 @@
 # ============================================================
 # PERMANOVA accounting for the paired extraction design.
 #
-# The kit R-squared values quoted in the Results come from an unrestricted
-# PERMANOVA of kit within each host (scripts/figure_pipeline.R, opt_sp_perm).
-# That test ignores two features of the design:
-#   1. aliquots of the SAME field-collected fragment were extracted with
-#      different kits, so samples are paired within fragment, and fragments are
-#      nested within colonies;
-#   2. the number of sequenced extracts per kit is unbalanced
-#      (45 Blood & Tissue, 45 AllPrep, 20 PowerSoil, 25 MolYsis), and PERMANOVA
-#      can report a significant result for unbalanced groups that differ in
-#      multivariate dispersion rather than in location.
+# Kit effect on bacterial composition within each host, under the paired design:
+# aliquots of the same fragment were extracted with different kits, fragments are
+# nested in colonies, and kits are unbalanced (45 Blood & Tissue, 45 AllPrep,
+# 20 PowerSoil, 25 MolYsis sequenced).
 #
-# This script re-runs the kit effect with:
-#   (a) free permutation          - the model Figure 4A annotates;
-#   (b) permutation restricted within fragment (permute::how(blocks = fragment))
-#       - kit labels are shuffled only among aliquots of the same fragment, so
-#         the test asks whether kit shifts composition consistently *within* a
-#         fragment;
-#   (c) one library per extract (the six deep pilot re-sequencing libraries
-#       dropped) under the same restriction, since two libraries from one
-#       extract are not independent;
-#   (d) colony + kit variance partition, to show how much of the within-host
-#       variation is between colonies rather than between kits;
+# Every test uses one library per extract (the main-run library; the six
+# re-sequenced pilot libraries are left out, see is_repeat_library()), except
+# model (c), which repeats (b) with them included as a sensitivity check.
+#   (a) free permutation;
+#   (b) permutation restricted within fragment, fragments with >= 2 kits only
+#       - the model annotated on Figure 4A;
+#   (c) (b) with all libraries, including the re-sequenced ones;
+#   (d) colony + kit variance partition;
 #   (e) betadisper + permutest, to test whether kits differ in dispersion.
-# Pairwise kit comparisons (Figure 4B) are repeated on matched fragments only.
+# Pairwise kit comparisons use the Figure 4B design: fragments contributing
+# both kits of the pair, permuted within fragment.
 #
 # Libraries with no known fragment of origin (see scripts/read_sample_metadata.R)
-# are excluded from every within-fragment test; they are kept in the free-permutation models, which match
-# Figure 4A's sample set.
+# are excluded from every within-fragment test.
 #
 # Bacterial table = the Figure 4A table: decontaminated baseline XTree bacteria,
 # taxa present in >= 3 samples at min_cov > 0.001 (the global prevalence filter,
@@ -93,19 +84,18 @@ setkey(ann, sample_id)
 ann <- ann[rownames(mat)]
 stopifnot(identical(ann$sample_id, rownames(mat)))
 
-# The six deep pilot libraries re-sequence an extract that is already present.
-ann[, repeat_library := duplicated(loccode) | duplicated(loccode, fromLast = TRUE)]
-cat("Libraries:", nrow(ann), "| extracts:", uniqueN(ann$loccode),
-    "| re-sequenced extracts:", uniqueN(ann$loccode[ann$repeat_library]), "\n")
+cat("Libraries:", nrow(ann), "| extracts:", uniqueN(ann$loccode), "\n")
 cat("Libraries with unknown fragment of origin, excluded from within-fragment tests:",
     paste(ann$loccode[ann$fragment_unknown], collapse = ", "), "\n\n")
 
 bray_of <- function(ids) vegdist(decostand(mat[ids, , drop = FALSE], method = "hellinger"),
                                  method = "bray")
 
-# One library per extract: keep the deeper (larger row sum) of a re-sequenced pair.
-depth_rank <- rowSums(mat)
-one_per_extract <- ann[, .SD[which.max(depth_rank[sample_id])], by = loccode]$sample_id
+# One library per extract: the main-run library.
+ann[, repeat_library := is_repeat_library(sample_id)]
+stopifnot(sum(ann$repeat_library) == 6L, !anyDuplicated(ann[repeat_library == FALSE, loccode]))
+ann_all <- ann
+ann <- ann[repeat_library == FALSE]
 
 fmt_p <- function(p) ifelse(is.na(p), NA_character_, sprintf("%.4f", p))
 
@@ -117,35 +107,35 @@ res <- rbindlist(lapply(host_order, function(h) {
   a <- ann[host == h]
   out <- list()
 
-  # (a) free permutation - the model Figure 4A annotates
+  # (a) free permutation
   d <- bray_of(a$sample_id)
   m <- adonis2(d ~ kit, data = a, permutations = NPERM)
   out[[1]] <- data.table(host = h, model = "kit, free permutation",
                          n = nrow(a), n_fragments = uniqueN(a$fragment),
                          term = "kit", R2 = m$R2[1], F = m$F[1], p = m$`Pr(>F)`[1])
 
-  # (b) permutation restricted within fragment
+  # (b) permutation restricted within fragment (Figure 4A)
   ap <- a[!(fragment_unknown)]
   ap[, fragment := droplevels(factor(fragment))]
-  usable <- ap[, .N, by = fragment][N >= 2, fragment]
+  usable <- ap[, uniqueN(kit), by = fragment][V1 >= 2, fragment]
   ap <- ap[fragment %in% usable]
   if (nrow(ap) >= 4 && uniqueN(ap$kit) >= 2) {
     dp <- bray_of(ap$sample_id)
     ctrl <- how(blocks = ap$fragment, nperm = NPERM)
     mp <- adonis2(dp ~ kit, data = ap, permutations = ctrl)
-    out[[2]] <- data.table(host = h, model = "kit, permuted within fragment",
+    out[[2]] <- data.table(host = h, model = "kit, permuted within fragment (Figure 4A)",
                            n = nrow(ap), n_fragments = uniqueN(ap$fragment),
                            term = "kit", R2 = mp$R2[1], F = mp$F[1], p = mp$`Pr(>F)`[1])
   }
 
-  # (c) same, one library per extract
-  ao <- ap[sample_id %chin% one_per_extract]
+  # (c) same as (b), with the re-sequenced libraries included
+  ao <- ann_all[host == h & !(fragment_unknown)]
   ao[, fragment := droplevels(factor(fragment))]
-  ao <- ao[fragment %in% ao[, .N, by = fragment][N >= 2, fragment]]
+  ao <- ao[fragment %in% ao[, uniqueN(kit), by = fragment][V1 >= 2, fragment]]
   if (nrow(ao) >= 4 && uniqueN(ao$kit) >= 2) {
     do_ <- bray_of(ao$sample_id)
     mo <- adonis2(do_ ~ kit, data = ao, permutations = how(blocks = ao$fragment, nperm = NPERM))
-    out[[3]] <- data.table(host = h, model = "kit, within fragment, one library per extract",
+    out[[3]] <- data.table(host = h, model = "kit, within fragment, all libraries incl. re-sequenced",
                            n = nrow(ao), n_fragments = uniqueN(ao$fragment),
                            term = "kit", R2 = mo$R2[1], F = mo$F[1], p = mo$`Pr(>F)`[1])
   }
@@ -164,10 +154,7 @@ res <- rbindlist(lapply(host_order, function(h) {
   rbindlist(out)
 }))
 
-# The "kit, free permutation" rows are the same model Figure 4A annotates, built
-# from the same table, so they track that panel whatever the coverage cutoff is.
 cat("=== Kit effect on bacterial composition within each host ===\n")
-cat("('kit, permuted within fragment' is the model annotated on Figure 4A.)\n")
 print(res[, .(host, model, term, n, n_fragments,
               R2 = round(R2, 3), F = round(F, 2), p = fmt_p(p))], nrows = 100)
 
@@ -204,7 +191,8 @@ pw <- rbindlist(lapply(host_order, function(h) rbindlist(lapply(pairs, function(
   base <- data.table(host = h, kit1 = pr[1], kit2 = pr[2],
                      n_matched_fragments = length(matched), n = nrow(a),
                      R2 = NA_real_, p = NA_real_)
-  if (length(matched) >= 3 && nrow(a) >= 4) {
+  # Same test rule as Figure 4B (scripts/kit_comparisons.R).
+  if (sum(a$kit == pr[1]) >= 2 && sum(a$kit == pr[2]) >= 2 && nrow(a) >= 4) {
     d <- bray_of(a$sample_id)
     m <- adonis2(d ~ kit, data = a,
                  permutations = how(blocks = droplevels(a$fragment), nperm = NPERM))

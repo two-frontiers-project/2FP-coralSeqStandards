@@ -61,26 +61,28 @@ stack_column <- function(panels, width, file) {
 
 # Publish a panel that is already a finished vector figure.
 copy_panel <- function(panel, file) {
-  file.copy(current(panel), file.path(final_dir, file), overwrite = TRUE)
+  if (!file.copy(current(panel), file.path(final_dir, file), overwrite = TRUE))
+    stop("Could not write ", file.path(final_dir, file), " (open or locked?)")
   cat("Saved", file.path(final_dir, file), "\n")
 }
 
 # Publish a table or workbook unchanged.
 copy_table <- function(name, file) {
-  file.copy(current(name), file.path(final_dir, file), overwrite = TRUE)
+  if (!file.copy(current(name), file.path(final_dir, file), overwrite = TRUE))
+    stop("Could not write ", file.path(final_dir, file), " (open or locked?)")
   cat("Saved", file.path(final_dir, file), "\n")
 }
 
-# A raster panel with its letter drawn on top. The raster is inset slightly
-# (0.955 of the cell, centred at 0.5225) so the letter sits in the panel's own
-# margin rather than on top of its axis labels; these two numbers were set by
-# eye against the Figure 3 panels and apply to that figure's 300 dpi exports.
+# A raster panel with its letter drawn on top. The raster is scaled to 0.955 of
+# the cell in BOTH dimensions (native aspect ratio kept) and shifted right and
+# down, so the letter sits in the space this frees at the top left rather than
+# on the panel's axis labels.
 tag_panel <- function(name, label) {
   x <- png::readPNG(current(name), native = FALSE)
   g <- grobTree(
-    rasterGrob(x, x = unit(0.5225, "npc"), y = unit(0.5, "npc"),
-               width = unit(0.955, "npc"), height = unit(1, "npc"),
-               just = c("center", "center")),
+    rasterGrob(x, x = unit(1, "npc"), y = unit(0, "npc"),
+               width = unit(0.955, "npc"), height = unit(0.955, "npc"),
+               just = c("right", "bottom")),
     textGrob(label, x = unit(0.008, "npc"), y = unit(0.99, "npc"),
              hjust = 0, vjust = 1,
              gp = gpar(fontface = "bold", fontsize = 9))

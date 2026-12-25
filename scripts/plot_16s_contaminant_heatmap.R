@@ -1,9 +1,9 @@
 #!/usr/bin/env Rscript
 # Supplementary: 16S contaminant taxa removed by scripts/run_decontam.R.
 # Relative abundance among all bacterial 16S reads in each sample, before
-# removal; rows are removed taxa with reads in real samples (decontam flags at
-# any rank, labelled with their rank), in two blocks by reason (decontam, manual
-# curation). Columns grouped by coral species, kit on top; real samples without
+# removal. Rows are the removal entries written by run_decontam.R, each summing
+# exactly the table rows it removed (data_packet/decontam/16S_removed_rows.csv;
+# no taxon matching here), labelled with their rank, in two blocks by reason. Columns grouped by coral species, kit on top; real samples without
 # host/kit metadata (e.g. ALLPrep, BT) form their own group.
 # Needs: Rscript scripts/run_decontam.R
 suppressPackageStartupMessages({
@@ -25,21 +25,22 @@ bact <- str_detect(amp$taxon, "^d__Bacteria") &
 counts <- as.matrix(amp[bact, ..samples])
 ra <- sweep(counts, 2, pmax(colSums(counts), 1), "/")
 lineages <- amp$taxon[bact]
-genus <- str_trim(str_match(lineages, "(?:^|;)\\s*g__([^;]+)")[, 2])
+stopifnot(!anyDuplicated(amp$taxon))
 
-# One row per removed 16S taxon (decontam flags can be at any rank). Curated
-# genera match by genus name; decontam flags match their lineage prefix.
-review <- fread(file.path(data_dir, "decontam", "contaminant_removal_list.csv"))[
-  data == "16S" & action == "Removed" & reads_in_samples > 0]
-review[, label := fifelse(rank == "genus", taxon, paste0(taxon, " (", rank, ")"))]
-m <- do.call(rbind, lapply(seq_len(nrow(review)), function(i) {
-  hit <- if (is.na(review$lineage[i]) || review$lineage[i] == "") genus %in% review$taxon[i] else
-    startsWith(lineages, review$lineage[i])
-  colSums(ra[hit, , drop = FALSE])
-}))
-rownames(m) <- review$label
-source <- factor(ifelse(review$method == "decontam", "decontam (blanks)", "Manual curation"),
+# The exact rows run_decontam.R removed, each assigned to one removal entry.
+removed <- fread(file.path(data_dir, "decontam", "16S_removed_rows.csv"))
+idx <- match(removed$taxon_row, lineages)
+if (anyNA(idx)) stop("Removed rows not among bacterial rows: ",
+                     paste(removed$taxon_row[is.na(idx)], collapse = "; "))
+removed[, label := fifelse(rank == "genus", taxon, paste0(taxon, " (", rank, ")"))]
+m <- rowsum(ra[idx, , drop = FALSE], removed$label)
+m <- m[rowSums(m) > 0, , drop = FALSE]  # entries with reads in real samples
+entry_method <- unique(removed[, .(label, method)])
+stopifnot(!anyDuplicated(entry_method$label))
+source <- factor(ifelse(entry_method$method[match(rownames(m), entry_method$label)] == "decontam",
+                        "decontam (blanks)", "Manual curation"),
                  levels = c("decontam (blanks)", "Manual curation"))
+stopifnot(!anyNA(source))
 
 source("scripts/read_sample_metadata.R")
 meta <- data.table::as.data.table(read_sample_metadata())
@@ -47,7 +48,8 @@ setnames(meta, "species", "host")
 ann <- data.table(sample = samples)
 ann[, `:=`(kit = unname(kit_short[meta$kit_full[match(sample, meta$loccode)]]),
            host = word(meta$host[match(sample, meta$loccode)], 1))]
-ann[host == "GALA", host := "Stylophora"]
+cat("16S samples without host/kit metadata (shown as Other samples):",
+    paste(ann[is.na(kit), sample], collapse = ", "), "\n")
 ann[is.na(kit), `:=`(kit = "No metadata", host = "Other samples")]
 ann[, host := factor(host, levels = host_order)]
 ann[, kit := factor(kit, levels = names(kit_fill))]

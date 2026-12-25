@@ -22,7 +22,7 @@ s_cut <- read_mat(paste0("shotgun_genus_mincov_", cut_str, "_RA.csv"))
 stopifnot(ncol(a) == 23, setequal(colnames(a), colnames(s0)), setequal(colnames(a), colnames(s_cut)))
 cm <- read.csv(file.path(d, "genus_crown_mapping.csv"), check.names = FALSE)
 ph <- setNames(cm$phylum, cm$taxon)
-ph[is.na(ph) | ph == ""] <- "Other"
+ph[ph == ""] <- NA_character_  # no phylum: caught below
 
 points <- list()
 for (sample in colnames(a)) {
@@ -40,7 +40,9 @@ rownames(dat) <- NULL
 pal_df <- read.csv(file.path(d, "genus_phylum_palette.csv"))
 pal <- setNames(pal_df$colour, pal_df$phylum)
 dat$phylum <- ph[dat$taxon]
-dat$phylum[is.na(dat$phylum) | !dat$phylum %in% names(pal)] <- "Other"
+if (anyNA(dat$phylum)) stop("Genera with no phylum: ", paste(unique(dat$taxon[is.na(dat$phylum)]), collapse = ", "))
+# Phyla without a tree colour are grouped as Other.
+dat$phylum[!dat$phylum %in% names(pal)] <- "Other"
 pal <- pal[names(pal) %in% dat$phylum]
 dat$below_cutoff <- !dat$passes_cutoff
 stopifnot(all(dat$x > 0), all(dat$y > 0))

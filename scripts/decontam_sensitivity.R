@@ -45,7 +45,7 @@ host_order <- c("Acropora sp.", "Stylophora pistillata", "Millepora dichotoma",
                 "Pocillopora favosa", "Sclerophytum leptoclados")
 
 source("scripts/read_sample_metadata.R")
-meta <- as.data.table(read_sample_metadata())
+meta <- as.data.table(read_sample_metadata(design = TRUE))
 meta[, `:=`(kit = factor(unname(kit_short_map[kit_full]), levels = kit_order),
             host = factor(species, levels = host_order))]
 
@@ -181,7 +181,9 @@ print(mc[, .(kit, decontam_only = round(decontam_only), full = round(full), pct_
 # ============================================================
 # Does the kit effect survive each scenario?
 # ============================================================
-cat("\n=== Per-host kit PERMANOVA R-squared under each scenario ===\n")
+# Same design as Figure 4A: one library per extract, fragment-unknown libraries
+# excluded, fragments with >= 2 kits, kit permuted within fragment.
+cat("\n=== Per-host kit PERMANOVA R-squared under each scenario (Figure 4A design) ===\n")
 set.seed(42)
 perm_tbl <- rbindlist(lapply(names(scenarios), function(s) {
   rm_flag <- base[, eval(scenarios[[s]])]
@@ -194,18 +196,23 @@ perm_tbl <- rbindlist(lapply(names(scenarios), function(s) {
   m <- as.matrix(w[, -1]); rownames(m) <- w$sample_id
   m <- m[rowSums(m) > 0, , drop = FALSE]
   a <- unique(det[sample_id %chin% rownames(m), .(sample_id, kit, host)])[match(rownames(m), sample_id)]
+  a[, loccode := str_extract(sample_id, "(?<=_)[A-Z][0-9]+[A-D](?=_)")]
+  a <- merge(a, meta[, .(loccode, fragment, fragment_unknown)], by = "loccode", sort = FALSE)
+  stopifnot(nrow(a) == nrow(m))
   dm <- as.matrix(vegdist(decostand(m, method = "hellinger"), method = "bray"))
   rbindlist(lapply(host_order, function(h) {
-    ids <- a[host == h, sample_id]
-    if (length(ids) < 4) return(data.table(scenario = s, host = h, n = length(ids), R2 = NA_real_, p = NA_real_))
-    z <- adonis2(as.dist(dm[ids, ids]) ~ kit, data = a[host == h], permutations = 999)
-    data.table(scenario = s, host = h, n = length(ids), R2 = z$R2[1], p = z$`Pr(>F)`[1])
+    ah <- a[host == h & !(fragment_unknown) & !is_repeat_library(sample_id)]
+    ah <- ah[fragment %in% ah[, uniqueN(kit), by = fragment][V1 >= 2, fragment]]
+    stopifnot(nrow(ah) >= 4, uniqueN(ah$kit) >= 2)
+    set.seed(42)  # as in Figure 4A, so p-values match
+    z <- adonis2(as.dist(dm[ah$sample_id, ah$sample_id]) ~ kit, data = as.data.frame(ah),
+                 permutations = permute::how(blocks = factor(ah$fragment), nperm = 9999))
+    data.table(scenario = s, host = h, n = nrow(ah), R2 = z$R2[1], p = z$`Pr(>F)`[1])
   }))
 }))
 print(dcast(perm_tbl, scenario ~ host, value.var = "R2")[
   , lapply(.SD, function(x) if (is.numeric(x)) round(x, 3) else x)])
-cat("\nAll kit PERMANOVA p-values <= 0.01 in every scenario: ",
-    all(perm_tbl$p <= 0.01, na.rm = TRUE), "\n")
+cat("\nLargest kit PERMANOVA p-value across scenarios and hosts:", max(perm_tbl$p), "\n")
 
 # ---- Median richness per kit ------------------------------------------------
 cat("\n=== Median bacterial richness per sample, by kit ===\n")

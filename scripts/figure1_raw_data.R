@@ -4,7 +4,7 @@ read_figure1_data <- function() {
   counts <- data.table::fread('data_packet/R1_read_counts.tsv', header = FALSE,
                             col.names = c('filename', 'count'))
   counts[, sample_id := sub('_L[0-9]+[.]R1[.]fa[.]gz$', '', filename)]
-  counts[, repeat_library := grepl('^M-23-39[45]', sample_id)]
+  counts[, repeat_library := is_repeat_library(sample_id)]
   primary <- counts[repeat_library == FALSE, sample_id]
   stopifnot(length(primary) == 135L, !anyDuplicated(primary),
             sum(counts$repeat_library) == 6L)

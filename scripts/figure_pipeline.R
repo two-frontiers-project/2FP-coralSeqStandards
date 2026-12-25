@@ -201,8 +201,11 @@ rds_cache <- file.path(data_dir, "alignment", "xtree_r232_2026_decontam_cache.rd
 if (!file.exists(file.path(bac_dir, "bacteria_merged_decontam.csv")))
   stop("Run scripts/run_decontam.R first (bacteria_merged_decontam.csv missing)")
 
-# Fingerprint: if any source CSV is newer than cache, rebuild
-src_files <- file.path(bac_dir, c("bacteria_merged_decontam.csv", "euk_merged.csv.gz"))
+# Rebuild the cache if any input table or the code that reads it is newer.
+src_files <- c(file.path(bac_dir, c("bacteria_merged_decontam.csv", "euk_merged.csv.gz")),
+               "scripts/figure_pipeline.R", "scripts/read_sample_metadata.R",
+               "data_packet/metadata/sample_metadata.csv")
+stopifnot(all(file.exists(src_files)))
 cache_ok <- file.exists(rds_cache) &&
   all(file.mtime(rds_cache) >= file.mtime(src_files))
 
@@ -431,6 +434,9 @@ base_bac <- base_bac[rownames(base_bac) %in% keep_refs, , drop = FALSE]
 
 # Filter long-form bacteria tables by retained species
 bac_base <- bac_base[species %chin% keep_species]
+# Unfiltered baseline (no min_cov, no prevalence filter) for the panels that are
+# meant to show every detection: Supp Fig 3 sweep and the all-coverage tables.
+bac_base_unfiltered <- data.table::copy(bac_base_raw)
 bac_base_raw <- bac_base_raw[species %chin% keep_species]
 bac_long <- bac_long[species %chin% keep_species]
 
@@ -494,7 +500,7 @@ cat("  Median RA — bac:", round(median(org_3way$ra_bac, na.rm=TRUE), 4),
     " algae:", round(median(org_3way$ra_algae, na.rm=TRUE), 4), "\n")
 
 # --- 3-way RA from ALL coverages (no min_cov filter) ---
-bac_per_samp_all <- bac_base_raw[sample_id %in% ann$sample_id,
+bac_per_samp_all <- bac_base_unfiltered[sample_id %in% ann$sample_id,
                                    .(cov_bac = sum(Coverage_est, na.rm = TRUE)),
                                    by = sample_id]
 euk_per_samp_all <- euk_base_raw[sample_id %in% ann$sample_id,
@@ -517,7 +523,7 @@ org_3way_all <- as_tibble(org_3way_all) %>%
   mutate(loccode = str_extract(sample_id, "(?<=_)[A-Z][0-9]+[A-D](?=_)")) %>%
   inner_join(meta, by = "loccode")
 
-bac_reads_all <- bac_base_raw[sample_id %in% ann$sample_id,
+bac_reads_all <- bac_base_unfiltered[sample_id %in% ann$sample_id,
                                 .(reads_bac = sum(Num_reads_est, na.rm = TRUE)),
                                 by = sample_id]
 euk_reads_all <- euk_base_raw[sample_id %in% ann$sample_id,
@@ -715,7 +721,7 @@ cov_metrics <- c("Proportion_covered", "Unique_proportion_covered", "Adamantium_
 
 pa_sens <- map_dfr(cov_metrics, function(met) {
   map_dfr(cov_cutoffs, function(cutoff) {
-    bac_base_raw[sample_id %in% ann$sample_id,
+    bac_base_unfiltered[sample_id %in% ann$sample_id,
              .(n_detected = sum(get(met) > cutoff, na.rm = TRUE)),
              by = sample_id] %>%
       mutate(metric = met, cutoff = cutoff)
@@ -1145,17 +1151,17 @@ opt_ann <- ann %>%
   arrange(match(sample_id, labels(opt_bray)))
 # One PERMANOVA per host, respecting the paired design: aliquots of a fragment
 # were extracted with different kits, so kit labels are permuted only within a
-# matched fragment (permute::how(blocks = fragment)). The two fragment-unknown
-# libraries have no known fragment of origin and fragments contributing a single
-# library cannot be permuted, so both are excluded. scripts/permanova_design.R
+# matched fragment (permute::how(blocks = fragment)). One library per extract
+# (re-sequenced repeat libraries excluded); the two fragment-unknown libraries
+# and fragments with fewer than two kits are excluded. scripts/permanova_design.R
 # reports the same model alongside the dispersion and pairwise tests.
 frag_meta <- read_sample_metadata(design = TRUE)[, c("loccode", "fragment", "fragment_unknown")]
 opt_sp_perm <- opt_ann %>%
   left_join(frag_meta, by = "loccode") %>%
   group_by(species) %>% group_split() %>% map_dfr(function(sp_df) {
     sp_name <- as.character(sp_df$species[1])
-    sp_df <- sp_df %>% filter(!fragment_unknown) %>% group_by(fragment) %>%
-      filter(n() >= 2) %>% ungroup()
+    sp_df <- sp_df %>% filter(!fragment_unknown, !is_repeat_library(sample_id)) %>%
+      group_by(fragment) %>% filter(n_distinct(kit) >= 2) %>% ungroup()
     if (nrow(sp_df) < 4 || length(unique(sp_df$kit)) < 2)
       return(tibble(species = sp_name, R2 = NA_real_, p = NA_real_))
     ids <- sp_df$sample_id
@@ -1286,7 +1292,10 @@ opt_bc_pairs <- tibble(
   rename(kit1 = kit_full, sp1 = sp_short) %>%
   inner_join(meta %>% select(loccode, kit_full, sp_short), by = c("loc2" = "loccode")) %>%
   rename(kit2 = kit_full, sp2 = sp_short)
+# One library per extract: re-sequenced (repeat) libraries are left out, so no
+# extract is paired with its own second library.
 opt_within_sp <- opt_bc_pairs %>%
+  filter(!is_repeat_library(s1), !is_repeat_library(s2)) %>%
   filter(sp1 == sp2, kit1 == kit2) %>%
   mutate(coral_species = factor(sp1, levels = species_order),
          kit1 = factor(kit1, levels = kit_order))
@@ -1493,7 +1502,7 @@ build_relabund_heatmap <- function(bac_mat, euk_mat, ann_df, meta_df,
   hm_ann <- hm_ann[hm_ann$sample_id %in% colnames(hm_all), ]
   hm_ann <- hm_ann[match(colnames(hm_all), hm_ann$sample_id), ]
   depth_vec <- depth_by_loc$seq_depth[match(hm_ann$loccode, depth_by_loc$loccode)]
-  depth_vec[is.na(depth_vec)] <- 0
+  if (anyNA(depth_vec)) stop("No sequencing depth for: ", paste(hm_ann$loccode[is.na(depth_vec)], collapse = ", "))
   # Normalize Coverage_est to RA per sample (sum to 1)
   col_totals <- colSums(hm_all)
   col_totals[col_totals == 0] <- 1
@@ -1946,8 +1955,12 @@ qual_labels <- tibble(
 cat("  Building MAG tree …\n")
 tree <- read.tree(file.path(data_dir, "mags", "gtdbtk.bac120.classify.tree"))
 
-reps <- derep_clus$Medoid
-reps_in_tree <- reps[reps %in% tree$tip.label]
+# Bacterial cluster representatives only (host-derived clusters are dropped).
+reps <- unique(mag_clusters[bacterial == TRUE, representative])
+missing_tips <- setdiff(reps, tree$tip.label)
+if (length(missing_tips)) stop("Bacterial MAG representatives missing from the GTDB-Tk tree: ",
+                               paste(missing_tips, collapse = ", "))
+reps_in_tree <- reps
 
 # No contaminant filtering here: contaminants are defined and removed only in
 # scripts/run_decontam.R, and contaminant MAGs (e.g. Cutibacterium acnes) are shown.
@@ -1968,21 +1981,21 @@ if (length(reps_in_tree) >= 3) {
         !is.na(gtdb_species) & gtdb_species != "" ~ gtdb_species,
         !is.na(gtdb_genus) & gtdb_genus != ""     ~ paste0(gtdb_genus, " sp."),
         !is.na(phylum) & phylum != ""             ~ phylum,
-        TRUE                                       ~ "Unknown"
+        TRUE                                       ~ NA_character_
       )
     ) %>%
     select(label, phylum, tip_label)
 
   miss_t <- setdiff(reps_in_tree, rep_tax$label)
-  if (length(miss_t) > 0)
-    rep_tax <- bind_rows(rep_tax,
-      tibble(label = miss_t, phylum = "Unclassified", tip_label = "Unknown"))
+  if (length(miss_t)) stop("MAG tree tips without GTDB-Tk taxonomy: ", paste(miss_t, collapse = ", "))
+  if (anyNA(rep_tax$tip_label)) stop("MAG tree tips with no species, genus or phylum: ",
+                                     paste(rep_tax$label[is.na(rep_tax$tip_label)], collapse = ", "))
 
   # Rename tree tips to taxonomy labels (make unique)
   phy_map  <- setNames(rep_tax$phylum, rep_tax$label)
   orig_tips <- pruned$tip.label
   raw_labels <- rep_tax$tip_label[match(orig_tips, rep_tax$label)]
-  raw_labels[is.na(raw_labels)] <- "Unknown"
+  stopifnot(!anyNA(raw_labels))
   unique_labels <- make.unique(raw_labels, sep = " ")
   name_map <- setNames(unique_labels, orig_tips)
   pruned$tip.label <- unique_labels
@@ -2030,7 +2043,7 @@ if (length(reps_in_tree) >= 3) {
   # Phylum-based branch coloring via groupOTU (propagates to ancestors)
   tip_phyla <- phy_map[orig_tips]
   names(tip_phyla) <- unique_labels
-  tip_phyla[is.na(tip_phyla)] <- "Unclassified"
+  stopifnot(!anyNA(tip_phyla))
   phy_groups <- split(names(tip_phyla), tip_phyla)
   pruned <- groupOTU(pruned, phy_groups, group_name = "phylum")
 
@@ -2141,7 +2154,7 @@ coverage_dot <- map2_dfr(
   coverage_targets$taxon_label,
   coverage_targets$pattern,
   function(lbl, rx) {
-    bac_base_raw %>%
+    bac_base_unfiltered %>%
       filter(str_detect(species, regex(rx, ignore_case = TRUE))) %>%
       mutate(taxon_label = lbl)
   }

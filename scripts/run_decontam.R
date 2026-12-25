@@ -89,7 +89,7 @@ short_reason <- function(genus, decontam) {
         ev == "human contaminant", "Human-associated contaminant",
         ev == "kitome reagent contaminant", "Laboratory reagent contaminant",
         ev == "environmental non-coral", "Environmental, not coral-associated",
-        default = "Contaminant")
+        default = NA_character_)
 }
 
 # Species-level curated contaminants (shotgun only; the 16S table is genus level).
@@ -161,25 +161,38 @@ genus_wide <- dcast(genus_counts, sample_id ~ genus_clean,
 genus_mat <- as.matrix(genus_wide[, -1, with = FALSE])
 rownames(genus_mat) <- genus_wide$sample_id
 
-real_reads <- real[, .(total_reads_real = sum(Num_reads_est, na.rm = TRUE)),
-                   by = .(genus = genus_clean)]
-shot_contam <- data.table(genus = union(curated_genera, shot_flagged_genera))
-shot_contam[, source := fifelse(genus %in% curated_genera, "curated", "decontam")]
-shot_contam <- merge(shot_contam, real_reads, by = "genus", all.x = TRUE)
-shot_contam[is.na(total_reads_real), total_reads_real := 0]
-setorder(shot_contam, -total_reads_real)
-
 shot_prev <- genus_prevalence(genus_mat, rownames(genus_mat) %in% neg$sample_id)
 
-is_curated <- bac$genus_clean %in% curated_genera |
-  str_detect(str_remove(bac$species, "^s__"), curated_species_rx)
+# A row is removed if its genus or species is manually curated, or its species is
+# flagged by decontam. Rows with no species name cannot match a curated species.
+is_curated_genus <- bac$genus_clean %in% curated_genera
+is_curated_species <- str_detect(bac$species_clean, curated_species_rx)
+is_curated <- is_curated_genus | is_curated_species
 is_decontam <- bac$species_clean %in% shot_flagged_species
-is_curated[is.na(is_curated)] <- FALSE
-
 is_contam <- is_curated | is_decontam
+stopifnot(!anyNA(is_contam))
 base_rows <- bac$dataset == "baseline_bac_taxonomy_covs"
-cat("  Contaminant genera:", nrow(shot_contam), "(", length(curated_genera), "curated +",
-    length(shot_flagged_genera), "decontam-flagged genera )\n")
+cat("  decontam-flagged species:", length(shot_flagged_species), "( in",
+    length(shot_flagged_genera), "genera ) | curated genera:", length(curated_genera), "\n")
+
+# Each removed row is listed under exactly one entry of the review table:
+# curated genus, else curated species, else the decontam-flagged species.
+bac[, rm_taxon := fcase(is_curated_genus, genus_clean,
+                        is_curated_species, species_clean,
+                        is_decontam, species_clean, default = NA_character_)]
+bac[, rm_rank := fcase(is_curated_genus, "genus", is_contam, "species", default = NA_character_)]
+bac[, rm_method := fcase(is_curated, "Manual curation", is_decontam, "decontam", default = NA_character_)]
+stopifnot(identical(!is.na(bac$rm_taxon), is_contam))
+real_ids <- unique(real$sample_id); neg_ids <- unique(neg$sample_id)
+# Reads and prevalence of the rows actually removed, per entry.
+shot_removed_tab <- bac[is_contam & sample_id %in% c(real_ids, neg_ids) & Num_reads_est > 0,
+  .(pct_negative_controls = round(100 * uniqueN(sample_id[sample_id %in% neg_ids]) / length(neg_ids), 1),
+    pct_samples = round(100 * uniqueN(sample_id[sample_id %in% real_ids]) / length(real_ids), 1),
+    reads_in_samples = sum(Num_reads_est[sample_id %in% real_ids])),
+  by = .(taxon = rm_taxon, rank = rm_rank, method = rm_method)][reads_in_samples > 0]
+stopifnot(!anyDuplicated(shot_removed_tab$taxon))
+cat("  Shotgun removal entries with reads in samples:", nrow(shot_removed_tab),
+    "| reads removed from samples:", sum(shot_removed_tab$reads_in_samples), "\n")
 
 # All removed baseline rows with their source, for the supplementary contaminant
 # heatmap. Source priority: curated > decontam.
@@ -188,7 +201,8 @@ removed[, source := fifelse(is_curated[is_contam & base_rows], "curated", "decon
 fwrite(removed, file.path(out_dir, "shotgun_removed_contaminant_rows.csv"))
 
 clean <- bac[!is_contam & dataset != "control_bac_taxonomy_covs"]
-clean[, c("genus_clean", "species_clean", "sample_id", "loccode") := NULL]
+clean[, c("genus_clean", "species_clean", "sample_id", "loccode",
+          "rm_taxon", "rm_rank", "rm_method") := NULL]
 shot_out <- file.path(data_dir, "alignment", "xtree_r232_2026", "bacteria_merged_decontam.csv")
 fwrite(clean, shot_out)
 cat("  Saved:", shot_out, "\n")
@@ -222,6 +236,7 @@ amp[, genus_name := str_trim(str_match(taxon, "(?:^|;)\\s*g__([^;]+)")[, 2])]
 counts16 <- as.matrix(amp[, ..sample_cols])
 is_protected_row <- !is.na(amp$genus_name) & amp$genus_name %in% protected_genera
 rank_flag <- rep(FALSE, nrow(amp))
+row_flag_key <- list()  # per rank: the flagged lineage each row falls in, or NA
 flag_rows <- list()
 for (r in names(ranks16)) {
   key <- lineage_to(amp$taxon, ranks16[[r]])
@@ -240,6 +255,7 @@ for (r in names(ranks16)) {
                                taxon = str_remove(str_extract(genus, "[^;]+$"), "^\\s*[a-z]__"),
                                pct_negative_controls, pct_samples, reads_in_samples)]
   rank_flag <- rank_flag | (ok & key %in% flagged)
+  row_flag_key[[r]] <- fifelse(ok & key %in% flagged, key, NA_character_)
 }
 rank_flag <- rank_flag & !(amp$genus_name %in% protected_genera)
 # No flags at any rank is a valid outcome: keep the columns so later steps work.
@@ -268,25 +284,62 @@ cat("  Saved:", out16, "(PCR negatives and positive control removed)\n")
 genus_mat16 <- t(rowsum(counts16[!is.na(amp$genus_name), , drop = FALSE],
                         amp$genus_name[!is.na(amp$genus_name)]))
 prev16_genus <- genus_prevalence(genus_mat16, rownames(genus_mat16) %in% neg_16s)
-# 16S decontam flags already covered by manual curation, or kept, are not listed twice.
-flags16 <- flags16[!(rank == "genus" & taxon %in% c(curated_genera, protected_genera))]
-as_rows <- function(genera, prev, data, action)
-  merge(data.table(genus = genera), prev, by = "genus", all.x = TRUE)[
-    , .(data = data, taxon = genus, rank = "genus", action = action,
-        method = fifelse(action == "Removed" & !(genus %in% curated_genera), "decontam", "Manual curation"),
+
+# Each removed 16S row is listed under exactly one entry: its curated genus, else
+# the most specific rank at which decontam flagged its lineage.
+flag_key16 <- rep(NA_character_, nrow(amp)); flag_rank16 <- rep(NA_character_, nrow(amp))
+for (r in rev(names(ranks16))) {  # genus first, then broader ranks
+  k <- row_flag_key[[r]]
+  take <- is.na(flag_key16) & !is.na(k) & rank_flag
+  flag_key16[take] <- k[take]; flag_rank16[take] <- r
+}
+stopifnot(identical(!is.na(flag_key16), rank_flag))
+removed16 <- data.table(
+  taxon_row = amp$taxon,
+  taxon = fifelse(is_curated16, amp$genus_name,
+                  str_remove(str_extract(flag_key16, "[^;]+$"), "^\\s*[a-z]__")),
+  rank = fifelse(is_curated16, "genus", flag_rank16),
+  method = fifelse(is_curated16, "Manual curation", "decontam"),
+  lineage = fifelse(is_curated16, NA_character_, flag_key16))[is_contam16]
+stopifnot(!anyNA(removed16$taxon), !anyNA(removed16$rank))
+fwrite(removed16, file.path(out_dir, "16S_removed_rows.csv"))
+cat("  Saved: data_packet/decontam/16S_removed_rows.csv (", nrow(removed16), "rows )\n")
+
+cnt_rm16 <- counts16[is_contam16, , drop = FALSE]
+removed16_tab <- removed16[, {
+  m <- cnt_rm16[.I, , drop = FALSE]
+  .(pct_negative_controls = round(100 * mean(colSums(m[, neg_16s, drop = FALSE]) > 0), 1),
+    pct_samples = round(100 * mean(colSums(m[, real16, drop = FALSE]) > 0), 1),
+    reads_in_samples = sum(m[, real16]))
+}, by = .(taxon, rank, method, lineage)][reads_in_samples > 0]
+stopifnot(!anyDuplicated(removed16_tab[, .(taxon, rank)]))
+
+# Protected genera: listed as kept, with their prevalence (0 if absent from the data).
+kept_rows <- function(prev, data) {
+  k <- merge(data.table(genus = protected_genera), prev, by = "genus", all.x = TRUE)
+  absent <- is.na(k$reads_in_samples)
+  k[absent, `:=`(pct_negative_controls = 0, pct_samples = 0, reads_in_samples = 0)]
+  k[, .(data = data, taxon = genus, rank = "genus", action = "Kept", method = "Manual curation",
         pct_negative_controls, pct_samples, reads_in_samples, lineage = NA_character_)]
+}
 decisions <- rbind(
-  as_rows(shot_contam$genus, shot_prev, "shotgun", "Removed"),
-  as_rows(protected_genera, shot_prev, "shotgun", "Kept"),
-  as_rows(curated_genera, prev16_genus, "16S", "Removed"),
-  as_rows(protected_genera, prev16_genus, "16S", "Kept"),
-  flags16[, .(data = "16S", taxon, rank, action = "Removed", method = "decontam",
-              pct_negative_controls, pct_samples, reads_in_samples, lineage)])
-for (col in c("pct_negative_controls", "pct_samples", "reads_in_samples"))
-  set(decisions, which(is.na(decisions[[col]])), col, 0)
-decisions[, reason := short_reason(taxon, method == "decontam")]
+  shot_removed_tab[, .(data = "shotgun", taxon, rank, action = "Removed", method,
+                       pct_negative_controls, pct_samples, reads_in_samples, lineage = NA_character_)],
+  kept_rows(shot_prev, "shotgun"),
+  removed16_tab[, .(data = "16S", taxon, rank, action = "Removed", method,
+                    pct_negative_controls, pct_samples, reads_in_samples, lineage)],
+  kept_rows(prev16_genus, "16S"))
+stopifnot(!anyNA(decisions[, .(pct_negative_controls, pct_samples, reads_in_samples)]))
+# Reason and reference: decontam entries cite decontam; curated entries (genus, or
+# species via its genus) cite the curation evidence for that genus.
+decisions[, ref_genus := fifelse(rank == "species", word(taxon, 1), taxon)]
+decisions[, reason := short_reason(ref_genus, method == "decontam")]
+if (anyNA(decisions$reason)) stop("No reason for: ", paste(decisions[is.na(reason), unique(taxon)], collapse = ", "))
 decisions[, reference := fifelse(method == "decontam", DECONTAM_REF,
-                                 references$reference[match(taxon, references$genus)])]
+                                 references$reference[match(ref_genus, references$genus)])]
+if (anyNA(decisions$reference))
+  stop("No reference for: ", paste(decisions[is.na(reference), unique(taxon)], collapse = ", "))
+decisions[, ref_genus := NULL]
 setorder(decisions, data, -action, method, -reads_in_samples)
 fwrite(decisions[, .(data, taxon, rank, action, method, reason, reference,
                      pct_negative_controls, pct_samples, reads_in_samples, lineage)],
