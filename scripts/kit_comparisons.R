@@ -251,6 +251,13 @@ hk[, group := fifelse(n_kits == 1L, "one kit only", "two or more kits")]
 cat("Taxa detected by only one kit, per host:\n")
 print(hk[, .(taxa = .N, single_kit = sum(n_kits == 1L),
              pct_single = round(100 * mean(n_kits == 1L), 1)), by = host][order(host)])
+cat("Single-kit taxa by the kit that detected them (count, % of the host's single-kit taxa):\n")
+sk <- det[, .(kits = list(unique(as.character(kit)))), by = .(host, Reference)][lengths(kits) == 1L]
+sk[, kit := factor(unlist(kits), levels = kit_order)]
+print(dcast(sk[, .N, by = .(host, kit)][, pct := round(100 * N / sum(N), 1), by = host],
+            host ~ kit, value.var = "N", fill = 0L))
+print(dcast(sk[, .N, by = .(host, kit)][, pct := round(100 * N / sum(N), 1), by = host],
+            host ~ kit, value.var = "pct", fill = 0))
 cat("Share never exceeding 1% relative abundance in any sample:\n")
 print(hk[, .(taxa = .N, pct_below_1pct = round(100 * mean(max_ra < 0.01), 1)), by = group])
 
