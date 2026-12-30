@@ -558,10 +558,12 @@ div_df <- tibble(sample_id = names(richness), richness, shannon) %>%
   mutate(loccode = str_extract(sample_id, "(?<=_)[A-Z][0-9]+[A-D](?=_)")) %>%
   inner_join(meta, by = "loccode")
 
-# Figure 3C uses the pooled genus-level Jaccard optimum against 16S. The
+# Figure 4 uses the pooled genus-level Jaccard optimum against 16S and one
+# library per extract (the six re-sequenced repeat libraries are dropped). The
 # global MIN_COV_THRESHOLD remains in force for the other panels.
+stopifnot(sum(is_repeat_library(unique(bac_base_raw$sample_id))) == 6L)
 bac_opt <- bac_base_raw[
-  sample_id %in% ann$sample_id & min_cov > JACCARD_OPTIMAL_CUTOFF
+  sample_id %in% ann$sample_id & !is_repeat_library(sample_id) & min_cov > JACCARD_OPTIMAL_CUTOFF
 ]
 opt_wide <- data.table::dcast(
   bac_opt[, .(Reference, sample_id, Coverage_est)],
@@ -569,8 +571,8 @@ opt_wide <- data.table::dcast(
 )
 opt_mat <- as.matrix(opt_wide[, -1, drop = FALSE])
 rownames(opt_mat) <- opt_wide$Reference
-opt_richness <- if (nrow(opt_mat) > 0) rowSums(t(opt_mat) > 0) else
-  setNames(numeric(length(ann$sample_id)), ann$sample_id)
+stopifnot(nrow(opt_mat) > 0)
+opt_richness <- rowSums(t(opt_mat) > 0)
 div_opt_df <- tibble(sample_id = names(opt_richness), richness = as.numeric(opt_richness)) %>%
   mutate(loccode = str_extract(sample_id, "(?<=_)[A-Z][0-9]+[A-D](?=_)")) %>%
   inner_join(meta, by = "loccode")

@@ -8,7 +8,8 @@
 # Shared bacterial table = the Figure 4 table: decontaminated baseline XTree
 # bacteria, taxa present in >= 3 samples at min_cov > 0.001, detected at the
 # pooled genus Jaccard-optimal cutoff (min_cov > 0.0005), abundance =
-# Coverage_est. All 141 libraries (135 main run + 6 deep pilot), as in Figure 4.
+# Coverage_est. One library per extract (135; the 6 re-sequenced pilot libraries
+# are dropped after the prevalence filter), as in Figure 4.
 #
 #   (c) pan-kit microbiome: per-host union of taxa across kits; % recovered per
 #       sample, split by Gram type
@@ -87,6 +88,10 @@ stopifnot(!anyNA(bac$loccode), uniqueN(bac$sample_id) == 141L,
 
 prev <- bac[min_cov > PREV_CUTOFF, .(n = uniqueN(sample_id)), by = species]
 keep_species <- prev[n >= MIN_TAXA_SAMPLE_PREVALENCE, species]
+# Kit comparisons use one library per extract: the six re-sequenced (repeat)
+# libraries are dropped after the prevalence filter, which uses all libraries.
+stopifnot(sum(is_repeat_library(unique(bac$sample_id))) == 6L)
+bac <- bac[!is_repeat_library(sample_id)]
 det <- bac[species %chin% keep_species & min_cov > JACCARD_OPTIMAL_CUTOFF]
 det <- merge(det, meta[, .(loccode, kit, host, fragment)], by = "loccode")
 det[, ra := Coverage_est / sum(Coverage_est), by = sample_id]
